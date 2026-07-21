@@ -1,0 +1,17 @@
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# Statements and generated reports contain real financial data - never commit them.
+*.pdf
+/output/
+*.xlsx
+!tests/fixtures/**/*.xlsx
+
+# Local config may contain saved passwords/people names - never commit it.
+people.json
+.env
+
+# Split progress files contain personal transaction data.
+*.split.json
