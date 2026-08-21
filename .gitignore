@@ -15,3 +15,8 @@ people.json
 
 # Split progress files contain personal transaction data.
 *.split.json
+
+# Pet frames and saves are generated output, not source.
+/pet.png
+/pet.gif
+.aula_pet/

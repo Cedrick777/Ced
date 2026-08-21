@@ -1,3 +1,15 @@
+# Ced
+
+Two small tools live in this repo:
+
+- **[Expense tracker](#expense-tracker)** — reads password-protected BPI and
+  UnionBank credit card e-statements and splits every transaction into an
+  Excel sheet.
+- **[AULA F75 pet](aula_pet/README.md)** — a Tamagotchi-style virtual pet for
+  the little screen on an AULA F75 keyboard.
+
+---
+
 # Expense Tracker
 
 Reads password-protected BPI and UnionBank credit card e-statements (PDF),
