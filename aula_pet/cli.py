@@ -140,9 +140,12 @@ def cmd_gif(args) -> int:
     out.parent.mkdir(parents=True, exist_ok=True)
     frames[0].save(out, format="GIF", save_all=True, append_images=frames[1:],
                    duration=int(1000 / config.fps), loop=0, optimize=True)
-    print(f"Wrote {out}: {count} frames at {config.width}x{config.height} "
+    print(f"Done. Wrote {out}: {count} frames at {config.width}x{config.height} "
           f"({count / config.fps:.1f}s loop).")
-    print("Upload it with AULA's own software (wired mode) to put the pet on the screen.")
+    print()
+    print("This program only writes the file -- it never touches the keyboard.")
+    print("To put the pet on the screen, plug the keyboard in by USB cable and")
+    print(f"upload {out.name} using AULA's own software.")
     return 0
 
 
