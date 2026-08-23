@@ -45,6 +45,32 @@ Two things differ between the L99 and the F75, and both matter:
    find. `240x135` is the default in `config.py` because it is the most common
    panel of that size, **not because it has been verified.**
 
+## Observed on a real AULA F75 MAX
+
+Captured with `python -m aula_pet probe` on Windows, product string
+`AULA F75Max`, wired USB. All eight HID collections under `0c45:800a`:
+
+| Interface | usage_page | usage | what it is |
+| --- | --- | --- | --- |
+| 0 | `0x0001` | `0x06` | keyboard |
+| 1 | `0x000c` | `0x01` | consumer control (media keys) |
+| 1 | `0x0001` | `0x80` | system control |
+| 1 | `0x0001` | `0x06` | keyboard |
+| 1 | `0x0001` | `0x02` | mouse |
+| 1 | `0xffff` | `0x01` | vendor-defined |
+| 2 | `0xff68` | `0x61` | **vendor-defined — screen candidate** |
+| 3 | `0xff13` | `0x01` | **vendor-defined — screen candidate** |
+
+Usage pages at `0xff00` and above are vendor-defined: whatever a keyboard does
+that isn't keystrokes, media keys or mouse movement lives there. So the screen
+traffic goes to **interface 2 (`0xff68`) or interface 3 (`0xff13`)** — the two
+dedicated vendor interfaces — and the capture below only needs to say which,
+and what the packets look like.
+
+Note this is an **F75 MAX**. It shares `0c45:800a` with the plain F75, but the
+two ship different vendor software, so don't assume the panel geometry or the
+interface map carries across.
+
 ## Confirming it on your own keyboard
 
 Nothing below needs code — it needs one capture.

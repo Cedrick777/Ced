@@ -187,3 +187,36 @@ def test_hid_closes_the_device(fake_hid, frame):
     with open_display(_config()) as display:
         display.show(frame)
     assert fake_hid.closed
+
+
+# ------------------------------------------------------------------- probing
+
+def test_probe_names_the_vendor_interfaces_it_finds(fake_hid, monkeypatch):
+    """The screen lives on a vendor usage page, so probe should point there."""
+    from aula_pet import device
+
+    monkeypatch.setattr(sys.modules["hid"], "enumerate", lambda vid=0, pid=0: [
+        {"vendor_id": 0x0C45, "product_id": 0x800A, "interface_number": 0,
+         "usage_page": 0x0001, "usage": 6, "path": b"/kbd", "product_string": "AULA F75Max"},
+        {"vendor_id": 0x0C45, "product_id": 0x800A, "interface_number": 2,
+         "usage_page": 0xFF68, "usage": 0x61, "path": b"/v1", "product_string": "AULA F75Max"},
+        {"vendor_id": 0x0C45, "product_id": 0x800A, "interface_number": 3,
+         "usage_page": 0xFF13, "usage": 0x01, "path": b"/v2", "product_string": "AULA F75Max"},
+    ])
+
+    candidates = device.screen_candidates()
+    assert [entry["interface_number"] for entry in candidates] == [2, 3]
+
+    text = device.probe()
+    assert "interface=2  usage_page=0xff68" in text
+    assert "interface=3  usage_page=0xff13" in text
+    # The plain keyboard interface is not a screen candidate.
+    assert "usage_page=0x0001" not in text
+
+
+def test_probe_says_what_to_check_when_nothing_is_found(fake_hid, monkeypatch):
+    from aula_pet import device
+    monkeypatch.setattr(sys.modules["hid"], "enumerate", lambda vid=0, pid=0: [])
+    text = device.probe()
+    assert "None was found" in text
+    assert "just power" in text
