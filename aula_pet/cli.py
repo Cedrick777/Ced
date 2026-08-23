@@ -149,6 +149,37 @@ def cmd_gif(args) -> int:
     return 0
 
 
+def cmd_frames(args) -> int:
+    """Write the animation as numbered PNG stills.
+
+    AULA's own software imports pictures, not GIFs -- you add frames to its
+    editor one at a time -- so this writes the loop as `pet_000.png`,
+    `pet_001.png`, ... ready to be selected together in its file dialog.
+    """
+    pet, path = load_pet(args)
+    pet.save(path)
+    config = load_config(args)
+
+    wanted = max(1, int(round(args.seconds * config.fps)))
+    count = -(-wanted // ANIM_PERIOD) * ANIM_PERIOD
+    out_dir = Path(args.output)
+    out_dir.mkdir(parents=True, exist_ok=True)
+
+    written = []
+    for index in range(count):
+        frame_path = out_dir / f"{args.prefix}_{index:03d}.png"
+        render(pet, config.size, frame=index).save(frame_path)
+        written.append(frame_path)
+
+    print(f"Done. Wrote {len(written)} frames to {out_dir} "
+          f"at {config.width}x{config.height}:")
+    print(f"  {written[0].name} ... {written[-1].name}")
+    print()
+    print("In AULA's software: New, then Import, then select them all")
+    print("(click the first, shift-click the last), then Upload to keyboard.")
+    return 0
+
+
 def cmd_probe(args) -> int:
     from .device import probe
     print(probe())
@@ -383,6 +414,13 @@ def build_parser() -> argparse.ArgumentParser:
     gif.add_argument("-o", "--output", default="pet.gif")
     gif.add_argument("--seconds", type=float, default=4.0)
     gif.set_defaults(backend=None, func=cmd_gif)
+
+    frames = screen_options(subparsers.add_parser(
+        "frames", help="write the animation as numbered PNGs for AULA's importer"))
+    frames.add_argument("-o", "--output", default="frames", help="folder to write into")
+    frames.add_argument("--seconds", type=float, default=4.0)
+    frames.add_argument("--prefix", default="pet")
+    frames.set_defaults(backend=None, func=cmd_frames)
 
     subparsers.add_parser("probe", help="list HID devices and serial ports").set_defaults(func=cmd_probe)
 

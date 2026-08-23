@@ -55,14 +55,28 @@ python -m aula_pet status
 The F75's screen protocol isn't published, so there are two routes. Read
 [`docs/protocol.md`](../docs/protocol.md) for the full picture.
 
-**Route 1 — works today, no reverse engineering.** Render the pet as a GIF at
-the panel's size and upload it with AULA's own software (wired USB mode):
+**Route 1 — works today, no reverse engineering.** Render the pet at the
+panel's size and upload it with AULA's own software (wired USB mode).
+
+AULA's importer takes **pictures, not GIFs** — its file dialog filters to
+`*.jpg;*.png` and you build the animation frame by frame in its editor. So
+write the loop as numbered stills:
 
 ```bash
+python -m aula_pet frames -o frames
+```
+
+Then in the software: **New**, **Import**, select every `pet_*.png` (click the
+first, shift-click the last), **Upload to keyboard**.
+
+For a single still image, or for any tool that does accept GIFs:
+
+```bash
+python -m aula_pet frame -o pet.png
 python -m aula_pet gif -o pet.gif --seconds 4
 ```
 
-Re-run it whenever you want the screen to catch up with how the pet is doing.
+Re-run whenever you want the screen to catch up with how the pet is doing.
 
 **Route 2 — live frames over USB.** Find your keyboard, fill in the framing,
 then turn writes on:

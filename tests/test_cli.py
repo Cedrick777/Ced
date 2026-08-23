@@ -145,3 +145,24 @@ def test_status_text_covers_a_dead_pet():
     pet = Pet.hatch("CED", now=0)
     pet.alive, pet.death_cause = False, "HUNGER"
     assert "gone" in cli.status_text(pet)
+
+
+def test_frames_writes_numbered_pngs_for_aulas_importer(home, tmp_path):
+    """AULA's software imports pictures, not GIFs, so frames must be stills."""
+    run("hatch")
+    out = tmp_path / "frames"
+    assert run("frames", "-o", str(out), "--seconds", "1", "--fps", "4",
+               "--width", "96", "--height", "48") == 0
+
+    written = sorted(out.glob("pet_*.png"))
+    assert len(written) == render.ANIM_PERIOD
+    assert written[0].name == "pet_000.png"
+    assert written[-1].name == f"pet_{render.ANIM_PERIOD - 1:03d}.png"
+    assert all(Image.open(f).size == (96, 48) for f in written)
+
+
+def test_frames_prefix_is_configurable(home, tmp_path):
+    run("hatch")
+    out = tmp_path / "frames"
+    run("frames", "-o", str(out), "--prefix", "pwet", "--width", "64", "--height", "32")
+    assert (out / "pwet_000.png").exists()
