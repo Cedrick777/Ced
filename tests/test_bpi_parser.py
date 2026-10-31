@@ -58,3 +58,21 @@ def test_statement_year_anchors_dates(tmp_path, monkeypatch):
 
     hardware_txn = next(t for t in txns if "Hardware" in t.description)
     assert hardware_txn.txn_date.isoformat() == "2026-05-18"
+
+
+def test_bank_is_detected_when_page_one_is_a_cover_sheet(tmp_path, monkeypatch):
+    """Statements that open with a near-empty cover page only name the bank
+    further in, so detection must look past page 1."""
+    from expense_splitter import parsers
+
+    pages = (
+        "Prepared for\nReference No. 000000-0\nSAMPLE CARDHOLDER\n"
+        "\f\f"
+        "CUSTOMER NUMBER 000000-0\nB P I GOLD REWARDS CARD\n"
+    )
+    monkeypatch.setattr(parsers, "_detection_text", lambda p: pages)
+    monkeypatch.setattr(
+        parsers.bpi, "parse", lambda p, label, progress_cb=None: ["routed to bpi"]
+    )
+
+    assert parsers.parse(tmp_path / "fake.pdf", "sample.pdf") == ["routed to bpi"]

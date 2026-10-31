@@ -82,3 +82,36 @@ def test_falls_back_to_ocr_when_text_is_garbled(tmp_path, monkeypatch):
     txns = bpi.parse(tmp_path / "fake.pdf", "sample.pdf")
 
     assert [t.description for t in txns] == ["Ocr Sample Store", "Ocr Other Store"]
+
+
+# A statement whose first page is a near-empty cover sheet: the bank is not
+# named until the summary page further in.
+COVER_PAGE_TEXT = """
+                       Prepared for
+                       Reference No. 000000-0
+SOAALL_OCT1526 41123
+                       SAMPLE CARDHOLDER
+\f
+\f
+                    CUSTOMER NUMBER   000000-0-00-0000000
+                    STATEMENT DATE    O C T O B E R 15, 2026
+   B P I GOLD REWARDS CARD
+   October 3          October 5          Payment - Thank You            -10,000.00
+   October 5          October 5          Balance Conversion 1-Reg : (12 Mos.)   20,000.00
+   October 15         October 15         Balance Conversion 1-Reg : 01/12        1,824.47
+   September 19       September 21       Siklab Sample     Mandaluyong           3,485.71
+   October 6          October 6          Balance Conversion Adjustment         -20,000.00
+"""
+
+
+def test_installment_setup_line_is_not_counted_as_spending(tmp_path, monkeypatch):
+    """The conversion debit is cancelled by a credit we drop for being
+    negative, so keeping it would invent 20,000 of spending."""
+    monkeypatch.setattr(bpi, "_extract_text", lambda p: COVER_PAGE_TEXT)
+    txns = bpi.parse(tmp_path / "fake.pdf", "sample.pdf")
+
+    descriptions = [t.description for t in txns]
+    assert not any("(12 Mos.)" in d for d in descriptions)
+    # the monthly amortisation of that same plan is real money due, and stays
+    assert "Balance Conversion 1-Reg : 01/12" in descriptions
+    assert round(sum(t.amount for t in txns), 2) == 5310.18

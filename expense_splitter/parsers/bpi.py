@@ -46,6 +46,14 @@ _SKIP_DESCRIPTIONS = re.compile(
     re.IGNORECASE,
 )
 
+# Converting an existing balance into an installment plan posts the whole
+# converted amount as a debit ("Balance Conversion 1-Reg : (12 Mos.)") and
+# cancels it with a matching credit. The credit is dropped for being
+# negative, so keeping the debit would invent spending that never happened -
+# what's actually owed this month is the separate amortisation line
+# ("... : 01/12"), which has no "(N Mos.)" term and is kept.
+_INSTALMENT_SETUP = re.compile(r"\(\s*\d+\s*mos\.?\s*\)", re.IGNORECASE)
+
 
 # Letters that the PDF spaces apart one by one ("A m o u n t", "B P I").
 # Only runs joined by single spaces are collapsed, so the wide gaps that
@@ -152,7 +160,7 @@ def parse(pdf_path: Path, source_label: str, progress_cb=None):
                 i += 1
                 continue
 
-        if _SKIP_DESCRIPTIONS.match(description):
+        if _SKIP_DESCRIPTIONS.match(description) or _INSTALMENT_SETUP.search(description):
             i += 1
             continue
 
