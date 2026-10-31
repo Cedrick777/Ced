@@ -20,7 +20,7 @@ from . import parsers
 from .export_pdf import write_pdf
 from .export_xlsx import write_xlsx
 from .pdf_utils import PdfUnlockError, decrypted_pdf, is_encrypted
-from .splitting import _fix_rounding
+from .splitting import allocate_split, unallocated
 
 APP_FONT = "Segoe UI"
 
@@ -42,6 +42,11 @@ _MERCHANT_CHARS = 34
 # footer total both sit _CELL_PAD in from the right edge.
 _TOGGLE_X = 8
 _CELL_PAD = 8
+# Tint for an amount the user pinned, so it reads apart from the
+# shares the app worked out.
+_PINNED_STYLE = "Pinned.TEntry"
+_PINNED_FILL = "#e3f0fd"
+_PINNED_INK = "#1c5cab"
 
 
 def _truncate(text: str, limit: int) -> str:
@@ -56,8 +61,13 @@ class _Tooltip:
         widget.bind("<Enter>", self._show, add="+")
         widget.bind("<Leave>", self._hide, add="+")
 
+    def set_text(self, text: str) -> None:
+        """Change what's shown without binding another pair of handlers."""
+        self.text = text
+        self._hide()
+
     def _show(self, _event=None):
-        if self.tip is not None:
+        if self.tip is not None or not self.text:
             return
         x = self.widget.winfo_rootx() + 12
         y = self.widget.winfo_rooty() + self.widget.winfo_height() + 2
@@ -88,6 +98,13 @@ class ExpenseSplitterApp(ttk.Window):
         self.people: list[str] = []
         self.transactions: list = []
         self.row_widgets: list[dict] = []
+        # True while the code is filling amount boxes, so the write
+        # traces can tell its own updates from the user's typing.
+        self._writing_amounts = False
+        ttk.Style().configure(
+            _PINNED_STYLE, fieldbackground=_PINNED_FILL,
+            foreground=_PINNED_INK, bordercolor=_PINNED_INK,
+        )
 
         self._build_setup_screen()
 
@@ -336,7 +353,10 @@ class ExpenseSplitterApp(ttk.Window):
         )
         ttk.Label(
             header,
-            text="Tick who's in on each one — it splits evenly, or edit the amount directly for an uneven split.",
+            text=(
+                "Tick who's in on each one to split it evenly. Type an amount to pin that "
+                "person's share (shown in blue) — whoever else is ticked splits the rest."
+            ),
             bootstyle=SECONDARY,
         ).pack(anchor="w", pady=(2, 0))
 
@@ -390,7 +410,7 @@ class ExpenseSplitterApp(ttk.Window):
         self.row_widgets = []
 
         for txn in sorted(self.transactions, key=lambda t: t.txn_date):
-            row = {"txn": txn, "checks": {}, "amounts": {}, "entries": {}}
+            row = {"txn": txn, "checks": {}, "amounts": {}, "entries": {}, "pinned": set()}
 
             line = ttk.Frame(scroll_frame)
             line.pack(fill="x")
@@ -413,9 +433,10 @@ class ExpenseSplitterApp(ttk.Window):
                 _Tooltip(label, txn.description)
 
             total_cell = self._fixed_cell(line, _COL_TOTAL_W)
-            ttk.Label(total_cell, text=f"₱{txn.amount:,.2f}").place(
-                relx=1.0, x=-_CELL_PAD, rely=0.5, anchor="e"
-            )
+            total_label = ttk.Label(total_cell, text=f"₱{txn.amount:,.2f}")
+            total_label.place(relx=1.0, x=-_CELL_PAD, rely=0.5, anchor="e")
+            row["total_label"] = total_label
+            row["total_tip"] = _Tooltip(total_label, "")
 
             for name in self.people:
                 cell = self._fixed_cell(line, _COL_PERSON_W)
@@ -423,7 +444,9 @@ class ExpenseSplitterApp(ttk.Window):
                 amount_var = tk.StringVar(value="")
                 row["checks"][name] = check_var
                 row["amounts"][name] = amount_var
-                amount_var.trace_add("write", lambda *_: self._recompute_totals())
+                amount_var.trace_add(
+                    "write", lambda *_, rw=row, n=name: self._on_amount_typed(rw, n)
+                )
                 ttk.Checkbutton(
                     cell, variable=check_var, bootstyle="round-toggle",
                     command=lambda rw=row: self._recompute_row(rw),
@@ -431,6 +454,8 @@ class ExpenseSplitterApp(ttk.Window):
                 # The amount box only appears once someone is ticked, so an
                 # untouched table isn't a wall of empty inputs.
                 entry = ttk.Entry(cell, textvariable=amount_var, width=8, justify="right")
+                entry.bind("<FocusOut>", lambda _e, rw=row, n=name: self._on_amount_committed(rw, n))
+                entry.bind("<Return>", lambda _e, rw=row, n=name: self._on_amount_committed(rw, n))
                 row["entries"][name] = entry
 
             ttk.Separator(scroll_frame).pack(fill="x")
@@ -516,13 +541,16 @@ class ExpenseSplitterApp(ttk.Window):
     # ------------------------------------------------------- bulk selection
 
     def _select_all_everywhere(self):
+        """A reset to a plain even split, so pinned amounts are dropped."""
         for row in self.row_widgets:
+            row["pinned"].clear()
             for var in row["checks"].values():
                 var.set(True)
             self._recompute_row(row)
 
     def _clear_all(self):
         for row in self.row_widgets:
+            row["pinned"].clear()
             for var in row["checks"].values():
                 var.set(False)
             self._recompute_row(row)
@@ -535,21 +563,91 @@ class ExpenseSplitterApp(ttk.Window):
             self._recompute_row(row)
 
     def _recompute_row(self, row):
+        """Lay out the row's shares: pinned amounts stay, the rest divide
+        what's left. Called whenever a toggle or a typed amount changes."""
         selected = [name for name, var in row["checks"].items() if var.get()]
-        split = {}
-        if selected:
-            share = round(row["txn"].amount / len(selected), 2)
-            split = {name: share for name in selected}
-            _fix_rounding(split, row["txn"].amount)
-        for name in self.people:
-            row["amounts"][name].set(f"{split[name]:.2f}" if name in split else "")
-            entry = row["entries"].get(name)
-            if entry is None:
-                continue
-            if name in split:
-                entry.place(relx=1.0, x=-_CELL_PAD, rely=0.5, anchor="e")
-            else:
-                entry.place_forget()
+        # Someone unticked can't hold a pinned amount any more.
+        row["pinned"].intersection_update(selected)
+        fixed = {}
+        for name in row["pinned"]:
+            try:
+                fixed[name] = float(row["amounts"][name].get().strip())
+            except ValueError:
+                fixed[name] = 0.0  # mid-typing or nonsense; flagged below
+
+        split = allocate_split(row["txn"].amount, selected, fixed)
+
+        self._writing_amounts = True
+        try:
+            for name in self.people:
+                entry = row["entries"].get(name)
+                if name in split:
+                    # Never rewrite the box being typed into - reformatting
+                    # mid-keystroke would fight the user.
+                    if name not in row["pinned"]:
+                        row["amounts"][name].set(f"{split[name]:.2f}")
+                    if entry is not None:
+                        entry.place(relx=1.0, x=-_CELL_PAD, rely=0.5, anchor="e")
+                else:
+                    row["amounts"][name].set("")
+                    if entry is not None:
+                        entry.place_forget()
+                if entry is not None:
+                    entry.configure(
+                        style=_PINNED_STYLE if name in row["pinned"] else "TEntry"
+                    )
+        finally:
+            self._writing_amounts = False
+        ttk.Style().configure(
+            _PINNED_STYLE, fieldbackground=_PINNED_FILL,
+            foreground=_PINNED_INK, bordercolor=_PINNED_INK,
+        )
+
+        self._mark_row_balance(row, split)
+        self._recompute_totals()
+
+    def _mark_row_balance(self, row, split):
+        """Colour the row's total red when the shares don't add up to it."""
+        short = unallocated(row["txn"].amount, split) if split else 0.0
+        off = abs(short) >= 0.01
+        row["total_label"].configure(bootstyle=DANGER if off else "default")
+        # One tooltip per row, retargeted - rebinding each recompute would
+        # stack a new pair of handlers on every keystroke.
+        row["total_tip"].set_text(
+            f"₱{short:,.2f} of this row isn't assigned to anyone" if off else ""
+        )
+
+    def _on_amount_typed(self, row, name):
+        """A typed amount pins that person; clearing the box unpins them."""
+        if self._writing_amounts:
+            return
+        if row["amounts"][name].get().strip():
+            row["pinned"].add(name)
+            if not row["checks"][name].get():
+                row["checks"][name].set(True)
+        else:
+            row["pinned"].discard(name)
+        self._recompute_row(row)
+
+    def _on_amount_committed(self, row, name):
+        """Tidy a pinned amount to two decimals once the user moves on."""
+        raw = row["amounts"][name].get().strip()
+        if not raw:
+            return
+        try:
+            value = float(raw)
+        except ValueError:
+            return
+        self._writing_amounts = True
+        try:
+            row["amounts"][name].set(f"{value:.2f}")
+        finally:
+            self._writing_amounts = False
+        ttk.Style().configure(
+            _PINNED_STYLE, fieldbackground=_PINNED_FILL,
+            foreground=_PINNED_INK, bordercolor=_PINNED_INK,
+        )
+        self._recompute_row(row)
 
     def _recompute_totals(self):
         if not hasattr(self, "person_total_labels"):

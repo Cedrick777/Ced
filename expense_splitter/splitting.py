@@ -87,6 +87,36 @@ def _parse_selection(raw: str, people: list[str]) -> list[str]:
     return selected
 
 
+def allocate_split(total: float, selected: list[str], fixed: dict[str, float]) -> dict:
+    """Work out each selected person's share of `total`.
+
+    Anyone in `fixed` keeps the amount typed for them; everyone else
+    selected splits whatever is left over, evenly. So on a 500 bill with
+    Ced fixed at 165, Cy and Erik each take 167.50.
+
+    `fixed` entries for people who aren't selected are ignored. The
+    remainder can go negative if the fixed amounts overshoot the total -
+    that's left visible rather than clamped, so the row reads as wrong
+    instead of quietly rebalancing behind the user.
+    """
+    locked = {name: fixed[name] for name in selected if name in fixed}
+    auto = [name for name in selected if name not in locked]
+
+    split = dict(locked)
+    if auto:
+        remainder = round(total - sum(locked.values()), 2)
+        share = round(remainder / len(auto), 2)
+        shares = {name: share for name in auto}
+        _fix_rounding(shares, remainder)
+        split.update(shares)
+    return {name: split[name] for name in selected}
+
+
+def unallocated(total: float, split: dict) -> float:
+    """How much of `total` no one is carrying (0.00 when the row foots)."""
+    return round(total - sum(split.values()), 2)
+
+
 def _fix_rounding(split: dict, total: float) -> None:
     """Even splits of amounts like 100/3 leave a fractional centavo gap
     after rounding; put it on the first person so the row still foots."""
