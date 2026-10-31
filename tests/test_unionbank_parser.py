@@ -1,4 +1,4 @@
-from expense_tracker.parsers import unionbank
+from expense_splitter.parsers import unionbank
 
 # Fabricated statement text in the shape pdftotext -layout produces for
 # UnionBank statements. No real account data.

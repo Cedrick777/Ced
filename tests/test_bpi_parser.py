@@ -1,4 +1,4 @@
-from expense_tracker.parsers import bpi
+from expense_splitter.parsers import bpi
 
 # Fabricated text in the shape Tesseract produces for BPI statements (this
 # mimics OCR output, not real account data).
@@ -28,7 +28,7 @@ June 13 June 15 Sample Language App Lake Oswego 74.19
 
 
 def test_parses_transaction_rows(tmp_path, monkeypatch):
-    monkeypatch.setattr(bpi, "_ocr_pages", lambda pdf_path: SAMPLE_OCR_TEXT)
+    monkeypatch.setattr(bpi, "_ocr_pages", lambda pdf_path, progress_cb=None: SAMPLE_OCR_TEXT)
     txns = bpi.parse(tmp_path / "fake.pdf", "sample.pdf")
 
     descriptions = [t.description for t in txns]
@@ -38,14 +38,14 @@ def test_parses_transaction_rows(tmp_path, monkeypatch):
 
 
 def test_skips_payment_line(tmp_path, monkeypatch):
-    monkeypatch.setattr(bpi, "_ocr_pages", lambda pdf_path: SAMPLE_OCR_TEXT)
+    monkeypatch.setattr(bpi, "_ocr_pages", lambda pdf_path, progress_cb=None: SAMPLE_OCR_TEXT)
     txns = bpi.parse(tmp_path / "fake.pdf", "sample.pdf")
 
     assert not any("Payment" in t.description for t in txns)
 
 
 def test_foreign_currency_lookahead_amount(tmp_path, monkeypatch):
-    monkeypatch.setattr(bpi, "_ocr_pages", lambda pdf_path: SAMPLE_OCR_TEXT)
+    monkeypatch.setattr(bpi, "_ocr_pages", lambda pdf_path, progress_cb=None: SAMPLE_OCR_TEXT)
     txns = bpi.parse(tmp_path / "fake.pdf", "sample.pdf")
 
     fx_txn = next(t for t in txns if "Sample Foreign Sub" in t.description)
@@ -53,7 +53,7 @@ def test_foreign_currency_lookahead_amount(tmp_path, monkeypatch):
 
 
 def test_statement_year_anchors_dates(tmp_path, monkeypatch):
-    monkeypatch.setattr(bpi, "_ocr_pages", lambda pdf_path: SAMPLE_OCR_TEXT)
+    monkeypatch.setattr(bpi, "_ocr_pages", lambda pdf_path, progress_cb=None: SAMPLE_OCR_TEXT)
     txns = bpi.parse(tmp_path / "fake.pdf", "sample.pdf")
 
     hardware_txn = next(t for t in txns if "Hardware" in t.description)

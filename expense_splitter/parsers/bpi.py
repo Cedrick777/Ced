@@ -1,10 +1,17 @@
 """Parser for BPI e-statements.
 
-BPI's PDFs embed a custom font with no ToUnicode mapping, so text extraction
-(pdftotext/pdfplumber/etc.) returns garbled characters. The only reliable way
-to read them is to render each page to an image and OCR it.
+BPI issues two kinds of PDF, and both turn up in practice:
 
-Transaction rows look like:
+- Some embed a custom font with no ToUnicode mapping, so text extraction
+  returns garbled characters. Those have to be rendered to images and OCR'd.
+- Others carry real text, but with letters spaced apart ("A m o u n t"),
+  an artifact of how the characters are positioned on the page.
+
+We try text extraction first and fall back to OCR only when the text has no
+readable transaction rows - text is both faster and more accurate, so OCR is
+the last resort rather than the default.
+
+Either way the rows have the same shape, so one line parser serves both:
 
     May 17   May 18   Ace Hardware Sm Megam Mandaluyong        178.00
     June 10  June 11  Anthropic* Claude Sub San Francisco US
@@ -20,6 +27,7 @@ from datetime import date
 from pathlib import Path
 
 from ..models import Transaction
+from ..tools import tool_path
 
 _MONTH_RE = r"[A-Z][a-z]{2,8}\.?\s+\d{1,2}"
 _ROW_RE = re.compile(
@@ -39,27 +47,83 @@ _SKIP_DESCRIPTIONS = re.compile(
 )
 
 
-def _ocr_pages(pdf_path: Path) -> str:
+# Letters that the PDF spaces apart one by one ("A m o u n t", "B P I").
+# Only runs joined by single spaces are collapsed, so the wide gaps that
+# separate table columns are left intact.
+_SPACED_LETTERS_RE = re.compile(r"(?<![A-Za-z])([A-Za-z](?: [A-Za-z]){1,})(?![A-Za-z])")
+
+
+def normalize_spaced_letters(text: str) -> str:
+    return _SPACED_LETTERS_RE.sub(lambda m: m.group(1).replace(" ", ""), text)
+
+
+class OcrError(RuntimeError):
+    """Raised when page rendering or OCR fails, with the tool's own message."""
+
+
+def _extract_text(pdf_path: Path) -> str:
+    result = subprocess.run(
+        [tool_path("pdftotext"), "-layout", str(pdf_path), "-"],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+    )
+    return result.stdout or ""
+
+
+def _has_transaction_rows(text: str) -> bool:
+    """True when the text holds at least two rows the line parser can read.
+
+    Two rather than one, so a stray date-shaped line in an otherwise garbled
+    extraction doesn't send a scanned statement down the text path.
+    """
+    matches = 0
+    for line in text.splitlines():
+        if _ROW_RE.match(line.strip()):
+            matches += 1
+            if matches >= 2:
+                return True
+    return False
+
+
+def _ocr_pages(pdf_path: Path, progress_cb=None) -> str:
     with tempfile.TemporaryDirectory(prefix="bpi_ocr_") as tmp_dir:
         prefix = Path(tmp_dir) / "page"
-        subprocess.run(
-            ["pdftoppm", "-r", "300", "-png", str(pdf_path), str(prefix)],
+        result = subprocess.run(
+            [tool_path("pdftoppm"), "-r", "300", "-png", str(pdf_path), str(prefix)],
             capture_output=True,
-            check=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
         )
+        if result.returncode != 0:
+            raise OcrError(f"pdftoppm could not render the pages: {(result.stderr or '').strip()[:300]}")
+        png_paths = sorted(Path(tmp_dir).glob("page-*.png"))
+        if not png_paths:
+            raise OcrError("pdftoppm produced no page images")
         pages_text = []
-        for png_path in sorted(Path(tmp_dir).glob("page-*.png")):
+        for i, png_path in enumerate(png_paths, start=1):
+            if progress_cb:
+                progress_cb(i, len(png_paths))
             result = subprocess.run(
-                ["tesseract", str(png_path), "stdout", "--psm", "6"],
+                [tool_path("tesseract"), str(png_path), "stdout", "--psm", "6"],
                 capture_output=True,
                 text=True,
+                encoding="utf-8",
+                errors="replace",
             )
-            pages_text.append(result.stdout)
+            if result.returncode != 0:
+                raise OcrError(f"tesseract failed on page {i}: {(result.stderr or '').strip()[:300]}")
+            pages_text.append(result.stdout or "")
         return "\n".join(pages_text)
 
 
-def parse(pdf_path: Path, source_label: str):
-    text = _ocr_pages(pdf_path)
+def parse(pdf_path: Path, source_label: str, progress_cb=None):
+    text = normalize_spaced_letters(_extract_text(pdf_path))
+    if not _has_transaction_rows(text):
+        # Garbled or image-only PDF - fall back to the slow OCR path.
+        text = normalize_spaced_letters(_ocr_pages(pdf_path, progress_cb=progress_cb))
     lines = text.splitlines()
     transactions = []
     skipped_credits = 0
@@ -72,7 +136,9 @@ def parse(pdf_path: Path, source_label: str):
             i += 1
             continue
         month1, month2, description, amount_str = match.groups()
-        description = description.strip(" :")
+        # Text extraction pads columns with wide gaps; OCR gives single
+        # spaces. Collapse both to one readable description.
+        description = " ".join(description.split()).strip(" :")
 
         if not amount_str:
             # Amount is missing - likely a foreign-currency purchase whose
@@ -104,6 +170,7 @@ def parse(pdf_path: Path, source_label: str):
                     description=description,
                     amount=amount,
                     source_file=source_label,
+                    bank="BPI",
                 )
             )
         i += 1

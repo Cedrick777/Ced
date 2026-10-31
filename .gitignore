@@ -15,3 +15,11 @@ people.json
 
 # Split progress files contain personal transaction data.
 *.split.json
+
+# Crash log written next to the launcher at runtime.
+expense_splitter_error.log
+
+# Packaging outputs and vendored tool binaries (large, machine-specific).
+/vendor/
+/build/
+/dist/

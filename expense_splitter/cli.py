@@ -1,7 +1,7 @@
 """Command-line entry point.
 
 Usage:
-    python -m expense_tracker statement1.pdf statement2.pdf \\
+    python -m expense_splitter statement1.pdf statement2.pdf \\
         --people Cy Ced Erik Pondo \\
         --output output/july_expenses.xlsx
 
@@ -14,7 +14,7 @@ import getpass
 from pathlib import Path
 
 from . import parsers
-from .pdf_utils import PdfUnlockError, decrypted_pdf
+from .pdf_utils import PdfUnlockError, decrypted_pdf, is_encrypted
 from .splitting import assign_splits
 from .export_xlsx import write_xlsx
 
@@ -25,7 +25,12 @@ def main():
     all_transactions = []
     for pdf_path in args.statements:
         pdf_path = Path(pdf_path)
-        password = getpass.getpass(f"Password for {pdf_path.name}: ")
+        # Only prompt for statements that are actually password-protected.
+        password = (
+            getpass.getpass(f"Password for {pdf_path.name}: ")
+            if is_encrypted(pdf_path)
+            else ""
+        )
         try:
             with decrypted_pdf(pdf_path, password) as plain_path:
                 transactions = parsers.parse(plain_path, source_label=pdf_path.name)

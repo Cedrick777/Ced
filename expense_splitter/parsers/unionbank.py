@@ -13,6 +13,7 @@ from datetime import datetime
 from pathlib import Path
 
 from ..models import Transaction
+from ..tools import tool_path
 
 _LINE_RE = re.compile(
     r"^\s*(\d{2}/\d{2}/\d{2})\s+(\d{2}/\d{2}/\d{2})\s+(.+?)\s+"
@@ -22,11 +23,13 @@ _LINE_RE = re.compile(
 
 def _extract_text(pdf_path: Path) -> str:
     result = subprocess.run(
-        ["pdftotext", "-layout", str(pdf_path), "-"],
+        [tool_path("pdftotext"), "-layout", str(pdf_path), "-"],
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
     )
-    return result.stdout
+    return result.stdout or ""
 
 
 def parse(pdf_path: Path, source_label: str):
@@ -50,6 +53,7 @@ def parse(pdf_path: Path, source_label: str):
                 description=description.strip(),
                 amount=amount,
                 source_file=source_label,
+                bank="UB",
             )
         )
     if skipped_credits:

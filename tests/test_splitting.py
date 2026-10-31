@@ -1,7 +1,7 @@
 from datetime import date
 
-from expense_tracker.models import Transaction
-from expense_tracker.splitting import _fix_rounding, _parse_selection
+from expense_splitter.models import Transaction
+from expense_splitter.splitting import _fix_rounding, _parse_selection
 
 
 def test_parse_selection_by_number():
