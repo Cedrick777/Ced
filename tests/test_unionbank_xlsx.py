@@ -124,3 +124,45 @@ def test_wrong_workbook_password_is_reported(tmp_path, sample_xlsx):
     with pytest.raises(StatementUnlockError, match="wrong password"):
         with unlocked_statement(locked, "nope"):
             pass
+
+
+def test_encryption_is_detected_without_the_decrypt_library(tmp_path, monkeypatch, sample_xlsx):
+    """Detection must not depend on msoffcrypto: reporting "no password
+    needed" for a locked file sends the user past the password prompt and
+    into a cryptic zip error."""
+    msoffcrypto = pytest.importorskip("msoffcrypto")
+    locked = tmp_path / "locked.xlsx"
+    with sample_xlsx.open("rb") as src, locked.open("wb") as dst:
+        office = msoffcrypto.OfficeFile(src)
+        office.load_key(password="secret")
+        office.encrypt("secret", dst)
+
+    import builtins
+
+    real_import = builtins.__import__
+
+    def without_msoffcrypto(name, *args, **kwargs):
+        if name.startswith("msoffcrypto"):
+            raise ModuleNotFoundError("No module named 'msoffcrypto'")
+        return real_import(name, *args, **kwargs)
+
+    monkeypatch.setattr(builtins, "__import__", without_msoffcrypto)
+
+    assert is_encrypted(locked) is True
+    with pytest.raises(StatementUnlockError, match="msoffcrypto-tool"):
+        with unlocked_statement(locked, "secret"):
+            pass
+
+
+def test_still_encrypted_workbook_gives_a_useful_message(tmp_path, sample_xlsx):
+    """If a locked workbook reaches the parser, say so rather than letting
+    openpyxl's "not a zip file" surface."""
+    msoffcrypto = pytest.importorskip("msoffcrypto")
+    locked = tmp_path / "locked.xlsx"
+    with sample_xlsx.open("rb") as src, locked.open("wb") as dst:
+        office = msoffcrypto.OfficeFile(src)
+        office.load_key(password="secret")
+        office.encrypt("secret", dst)
+
+    with pytest.raises(unionbank_xlsx.UnreadableWorkbookError, match="password-protected"):
+        unionbank_xlsx.read_rows(locked)

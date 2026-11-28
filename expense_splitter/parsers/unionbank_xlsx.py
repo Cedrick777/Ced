@@ -21,6 +21,10 @@ _HEADERS = ("date", "description", "amount")
 _DATE_FORMATS = ("%m/%d/%Y", "%m/%d/%y", "%d/%m/%Y", "%b %d, %Y")
 
 
+class UnreadableWorkbookError(RuntimeError):
+    """Raised when a spreadsheet can't be opened at all."""
+
+
 def looks_like_unionbank(rows: list[list]) -> bool:
     return _header_row(rows) is not None
 
@@ -73,7 +77,18 @@ def read_rows(xlsx_path: Path) -> list[list]:
         # Not read_only: that mode trusts the sheet's declared dimensions,
         # and these exports declare them wrong, which yields a single empty
         # row. Statement workbooks are a few KB, so reading the grid is cheap.
-        workbook = openpyxl.load_workbook(xlsx_path, data_only=True)
+        try:
+            workbook = openpyxl.load_workbook(xlsx_path, data_only=True)
+        except Exception as exc:
+            # "File is not a zip file" means a still-encrypted workbook got
+            # this far; say so rather than leaking openpyxl's wording.
+            if "zip" in str(exc).lower():
+                raise UnreadableWorkbookError(
+                    f"{xlsx_path.name} could not be read. If it is "
+                    "password-protected, enter the passcode shown when you "
+                    "downloaded it."
+                ) from exc
+            raise
         try:
             sheet = workbook[workbook.sheetnames[0]]
             return [list(row) for row in sheet.iter_rows(values_only=True)]

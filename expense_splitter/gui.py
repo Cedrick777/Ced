@@ -137,7 +137,7 @@ class ExpenseSplitterApp(ttk.Window):
         ttk.Label(header, text="Expense Splitter", font=(APP_FONT, 20, "bold")).pack(anchor="w")
         ttk.Label(
             header,
-            text="Add your statement PDFs, then decide who splits each expense.",
+            text="Add your statements (PDF or Excel), then decide who splits each expense.",
             bootstyle=SECONDARY,
         ).pack(anchor="w", pady=(2, 0))
 
@@ -148,7 +148,7 @@ class ExpenseSplitterApp(ttk.Window):
         step1.pack(fill="x", pady=(0, 16))
 
         ttk.Button(
-            step1, text="+ Add PDF statement(s)", command=self._add_files, bootstyle=PRIMARY
+            step1, text="+ Add statement(s)", command=self._add_files, bootstyle=PRIMARY
         ).pack(anchor="w")
 
         self.files_frame = ttk.Frame(step1)

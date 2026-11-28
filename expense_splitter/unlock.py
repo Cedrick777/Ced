@@ -94,22 +94,35 @@ def decrypted_pdf(pdf_path: Path, password: str):
 
 # --------------------------------------------------------------- Excel
 
-def _office_file(path: Path):
-    import msoffcrypto
+def _office_file(handle):
+    """Import msoffcrypto lazily, with an error that says what to do.
 
-    return msoffcrypto.OfficeFile(path.open("rb"))
+    Reporting the import failure as "not encrypted" would be worse than
+    useless: the app would skip the password prompt and then fail further
+    in with something cryptic about zip files.
+    """
+    try:
+        import msoffcrypto
+    except ImportError as exc:
+        raise StatementUnlockError(
+            "Reading password-protected Excel statements needs the "
+            "'msoffcrypto-tool' package. Install it with:  "
+            "pip install -r requirements.txt"
+        ) from exc
+    return msoffcrypto.OfficeFile(handle)
+
+
+# An encrypted Office file is an OLE compound document; an ordinary .xlsx is
+# a zip starting "PK". Checking the signature needs no third-party library,
+# so detection keeps working even when msoffcrypto is missing.
+_OLE_MAGIC = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"
 
 
 def _is_excel_encrypted(path: Path) -> bool:
-    """An unprotected .xlsx is a plain zip; a protected one is an OLE
-    container that msoffcrypto recognises. Anything it can't read at all is
-    reported as unencrypted so the parser raises the more useful error."""
     try:
         with path.open("rb") as handle:
-            import msoffcrypto
-
-            return msoffcrypto.OfficeFile(handle).is_encrypted()
-    except Exception:
+            return handle.read(len(_OLE_MAGIC)) == _OLE_MAGIC
+    except OSError:
         return False
 
 
@@ -120,16 +133,16 @@ def _decrypted_excel(path: Path, password: str):
         yield path
         return
 
-    import msoffcrypto
-
     tmp_dir = Path(tempfile.mkdtemp(prefix="expense_splitter_"))
     out_path = tmp_dir / f"decrypted{path.suffix.lower()}"
     try:
         try:
             with path.open("rb") as source, out_path.open("wb") as target:
-                office = msoffcrypto.OfficeFile(source)
+                office = _office_file(source)
                 office.load_key(password=password)
                 office.decrypt(target)
+        except StatementUnlockError:
+            raise
         except Exception as exc:
             # msoffcrypto raises a mix of types for a bad password; the
             # distinction that matters to the user is wrong-password versus
