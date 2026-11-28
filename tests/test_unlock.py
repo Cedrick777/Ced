@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from expense_splitter.pdf_utils import PdfUnlockError, decrypted_pdf, is_encrypted
+from expense_splitter.unlock import StatementUnlockError, is_encrypted, unlocked_statement
 
 _MINIMAL_PDF = (
     b"%PDF-1.4\n"
@@ -38,7 +38,7 @@ def test_encrypted_pdf_is_detected(plain_pdf, tmp_path):
 
 
 def test_unencrypted_pdf_opens_with_empty_password(plain_pdf):
-    with decrypted_pdf(plain_pdf, "") as out:
+    with unlocked_statement(plain_pdf, "") as out:
         assert out.exists()
 
 
@@ -48,6 +48,6 @@ def test_wrong_password_raises(plain_pdf, tmp_path):
         ["qpdf", "--encrypt", "right", "right", "256", "--", str(plain_pdf), str(locked)],
         capture_output=True,
     )
-    with pytest.raises(PdfUnlockError, match="wrong password"):
-        with decrypted_pdf(locked, "wrong"):
+    with pytest.raises(StatementUnlockError, match="wrong password"):
+        with unlocked_statement(locked, "wrong"):
             pass

@@ -1,3 +1,4 @@
 openpyxl>=3.1.0
 ttkbootstrap>=1.10.1
 reportlab>=4.0.0
+msoffcrypto-tool>=5.4.0

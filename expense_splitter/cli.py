@@ -14,7 +14,7 @@ import getpass
 from pathlib import Path
 
 from . import parsers
-from .pdf_utils import PdfUnlockError, decrypted_pdf, is_encrypted
+from .unlock import StatementUnlockError, is_encrypted, unlocked_statement
 from .splitting import assign_splits
 from .export_xlsx import write_xlsx
 
@@ -32,9 +32,9 @@ def main():
             else ""
         )
         try:
-            with decrypted_pdf(pdf_path, password) as plain_path:
+            with unlocked_statement(pdf_path, password) as plain_path:
                 transactions = parsers.parse(plain_path, source_label=pdf_path.name)
-        except PdfUnlockError as e:
+        except StatementUnlockError as e:
             print(f"Error: {e}")
             continue
         print(f"  [{pdf_path.name}] found {len(transactions)} transaction(s)")

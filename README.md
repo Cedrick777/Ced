@@ -1,8 +1,9 @@
 # Expense Splitter
 
-Reads password-protected BPI and UnionBank credit card e-statements (PDF),
-extracts every transaction, lets you split each one between a group of
-people, and exports the result as **Excel or PDF**.
+Reads password-protected BPI and UnionBank credit card e-statements -
+PDFs, and UnionBank's encrypted `.xlsx` export - extracts every
+transaction, lets you split each one between a group of people, and
+exports the result as **Excel or PDF**.
 
 - The Excel file keeps the familiar layout (`Date | Merchant | Total |
   <person columns> | Total row`) and adds a **Charts** sheet — total per
@@ -31,10 +32,15 @@ The launcher needs Python plus the three helper tools installed once on
 this computer (see **Setup** below). To hand the app to someone who has
 none of that, see **Shipping as a standalone .exe**.
 
-## How the two statement formats are read
+## How the statement formats are read
 
-- **UnionBank**: the PDF's text extracts cleanly, so `pdftotext -layout` +
+- **UnionBank (PDF)**: the text extracts cleanly, so `pdftotext -layout` +
   regex reads the transaction table directly.
+- **UnionBank (.xlsx)**: the downloaded workbook is encrypted with a
+  passcode shown at download time. It's decrypted with `msoffcrypto-tool`
+  and read with `openpyxl`; the transaction table is found by its
+  `DATE / DESCRIPTION / AMOUNT` header row rather than a fixed cell, so a
+  summary block of a different height doesn't break it.
 - **BPI** issues two kinds of PDF, and both are handled:
   - Newer ones carry real text, but with the letters of some words spaced
     apart (`A m o u n t`); those runs are collapsed before parsing.
@@ -45,9 +51,9 @@ none of that, see **Shipping as a standalone .exe**.
   Text extraction is tried first and OCR is the fallback, so a text-based
   statement parses in well under a second instead of ~10s of OCR.
 
-The bank format is auto-detected per file — you don't need to specify it.
-Password-protected statements are also detected: the app only asks for a
-password on files that actually have one.
+The format is auto-detected per file — you don't need to specify it, and
+PDFs and spreadsheets can be mixed in one run. Password protection is
+detected too: the app only asks for a password on files that have one.
 
 ## Setup
 

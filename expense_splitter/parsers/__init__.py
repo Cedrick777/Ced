@@ -1,8 +1,9 @@
 import subprocess
 from pathlib import Path
 
-from . import bpi, unionbank
+from . import bpi, unionbank, unionbank_xlsx
 from ..tools import tool_path
+from ..unlock import is_excel
 
 
 class UnknownBankFormatError(RuntimeError):
@@ -32,6 +33,15 @@ def parse(pdf_path: Path, source_label: str, progress_cb=None):
     progress_cb, if given, is called as progress_cb(current_page, total_pages)
     while OCR is running (BPI only - UnionBank parses near-instantly).
     """
+    if is_excel(pdf_path):
+        rows = unionbank_xlsx.read_rows(pdf_path)
+        if unionbank_xlsx.looks_like_unionbank(rows):
+            return unionbank_xlsx.parse(pdf_path, source_label)
+        raise UnknownBankFormatError(
+            f"{source_label} is a spreadsheet, but it has no "
+            "DATE / DESCRIPTION / AMOUNT table to read."
+        )
+
     raw = _detection_text(pdf_path)
     # Some BPI statements space every letter apart ("B P I Credit Card"), so
     # match against the collapsed text or the brand name is never seen.

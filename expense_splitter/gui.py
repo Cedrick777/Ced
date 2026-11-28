@@ -19,7 +19,7 @@ from tkinter import filedialog, messagebox
 from . import parsers
 from .export_pdf import write_pdf
 from .export_xlsx import write_xlsx
-from .pdf_utils import PdfUnlockError, decrypted_pdf, is_encrypted
+from .unlock import StatementUnlockError, is_encrypted, unlocked_statement
 from .splitting import allocate_split, unallocated
 
 APP_FONT = "Segoe UI"
@@ -249,7 +249,14 @@ class ExpenseSplitterApp(ttk.Window):
             ).pack(side="left")
 
     def _add_files(self):
-        paths = filedialog.askopenfilenames(title="Select statement PDFs", filetypes=[("PDF files", "*.pdf")])
+        paths = filedialog.askopenfilenames(
+            title="Select statements",
+            filetypes=[
+                ("Statements", "*.pdf *.xlsx *.xlsm"),
+                ("PDF files", "*.pdf"),
+                ("Excel files", "*.xlsx *.xlsm"),
+            ],
+        )
         for p in paths:
             path = Path(p)
             if path not in self.statement_files:
@@ -285,20 +292,27 @@ class ExpenseSplitterApp(ttk.Window):
         self.progress_bar.pack(fill="x", pady=(0, 6))
         self.progress_bar.start(12)
         self._set_status("Starting...")
-        threading.Thread(target=self._process_statements, daemon=True).start()
+        # Read the passwords here, on the main thread: Tk variables belong to
+        # the thread that owns the interpreter, so the worker gets plain
+        # strings rather than reaching back into widgets.
+        passwords = {path: self.password_vars[path].get() for path in self.statement_files}
+        statements = list(self.statement_files)
+        threading.Thread(
+            target=self._process_statements, args=(statements, passwords), daemon=True
+        ).start()
 
     def _set_status(self, text: str, error: bool = False):
         self.status_var.set(text)
         self.status_label.configure(bootstyle=DANGER if error else SECONDARY)
 
-    def _process_statements(self):
+    def _process_statements(self, statements, passwords):
         all_transactions = []
         errors = []
-        for path in self.statement_files:
-            password = self.password_vars[path].get()
+        for path in statements:
+            password = passwords.get(path, "")
             self.after(0, lambda p=path: self._set_status(f"Unlocking {p.name}..."))
             try:
-                with decrypted_pdf(path, password) as plain_path:
+                with unlocked_statement(path, password) as plain_path:
                     def on_progress(current, total, p=path):
                         self.after(
                             0,
@@ -315,7 +329,7 @@ class ExpenseSplitterApp(ttk.Window):
                         "recognized in it - its layout may differ from what the parser expects."
                     )
                 all_transactions.extend(txns)
-            except PdfUnlockError as e:
+            except StatementUnlockError as e:
                 errors.append(str(e))
             except parsers.UnknownBankFormatError:
                 errors.append(f"{path.name}: unrecognized statement format")
@@ -325,9 +339,12 @@ class ExpenseSplitterApp(ttk.Window):
         self.after(0, lambda: self._on_processed(all_transactions, errors))
 
     def _on_processed(self, transactions, errors):
-        self.progress_bar.stop()
-        self.progress_bar.pack_forget()
-        self.process_btn.configure(state="normal")
+        # The setup screen's widgets are gone once the review screen is up,
+        # so touching them is only safe while they still exist.
+        if self.progress_bar.winfo_exists():
+            self.progress_bar.stop()
+            self.progress_bar.pack_forget()
+            self.process_btn.configure(state="normal")
         if errors:
             messagebox.showerror("Some statements failed", "\n".join(errors))
         if not transactions:
